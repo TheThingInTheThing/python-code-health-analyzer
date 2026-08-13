@@ -76,3 +76,39 @@ def test_invalid_configuration_is_rejected() -> None:
         AnalyzerConfig(max_complexity=0)
     with pytest.raises(ValueError, match="workers"):
         AnalyzerConfig(workers=0)
+
+
+def test_invalid_utf8_source_produces_ch000(tmp_path: Path) -> None:
+    path = tmp_path / "bad.py"
+    path.write_bytes(b"def ok():\n    return \xff\xfe\x00\n")
+
+    report = CodeAnalyzer().scan(path)
+
+    assert len(report.files) == 1
+    findings = report.files[0].findings
+    assert len(findings) == 1
+    assert findings[0].rule_id == "CH000"
+    assert findings[0].severity is Severity.HIGH
+    assert findings[0].path == "bad.py"
+    assert findings[0].message.startswith("Could not read source:")
+
+
+def test_unreadable_source_produces_ch000(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = write_source(tmp_path, "answer = 42\n")
+
+    def reject_read_bytes(self: Path) -> bytes:
+        raise PermissionError("simulated read failure")
+
+    monkeypatch.setattr(Path, "read_bytes", reject_read_bytes)
+    try:
+        report = CodeAnalyzer().scan(path)
+    finally:
+        monkeypatch.undo()
+
+    assert len(report.files) == 1
+    findings = report.files[0].findings
+    assert len(findings) == 1
+    assert findings[0].rule_id == "CH000"
+    assert findings[0].severity is Severity.HIGH
+    assert findings[0].path == "sample.py"
+    assert findings[0].message.startswith("Could not read source:")
