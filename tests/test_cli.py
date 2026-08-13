@@ -87,3 +87,56 @@ def test_sarif_uses_release_metadata(tmp_path: Path) -> None:
     assert payload["version"] == "2.1.0"
     assert driver["version"] == __version__
     assert driver["informationUri"].endswith("/python-code-health-analyzer")
+
+
+def test_empty_directory_scans_clean(tmp_path: Path, capsys: object) -> None:
+    target = tmp_path / "empty"
+    target.mkdir()
+
+    exit_code = main(["scan", str(target), "--no-cache"])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Scanned 0 file(s)" in output
+    assert "found 0 issue(s)" in output
+
+
+def test_directory_with_only_non_python_scans_clean(tmp_path: Path, capsys: object) -> None:
+    target = tmp_path / "docs"
+    target.mkdir()
+    (target / "readme.md").write_text("# hello\\n", encoding="utf-8")
+    (target / "data.json").write_text('{"a": 1}\\n', encoding="utf-8")
+
+    exit_code = main(["scan", str(target), "--no-cache"])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Scanned 0 file(s)" in output
+    assert "found 0 issue(s)" in output
+
+
+def test_non_python_file_target_scans_clean(tmp_path: Path, capsys: object) -> None:
+    target = tmp_path / "notes.txt"
+    target.write_text("not python\\n", encoding="utf-8")
+
+    exit_code = main(["scan", str(target), "--no-cache"])
+
+    assert exit_code == 0
+    output = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "Scanned 0 file(s)" in output
+    assert "found 0 issue(s)" in output
+
+
+def test_empty_directory_json_summary(tmp_path: Path) -> None:
+    target = tmp_path / "empty"
+    target.mkdir()
+    output = tmp_path / "report.json"
+
+    exit_code = main(
+        ["scan", str(target), "--format", "json", "--output", str(output), "--no-cache"]
+    )
+
+    assert exit_code == 0
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["summary"]["files"] == 0
+    assert payload["summary"]["findings"] == 0
